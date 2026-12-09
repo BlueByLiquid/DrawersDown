@@ -1,0 +1,562 @@
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const {presets} = DrawerPresets;
+  const standardSlide = 'black-ji200yi-12';
+  const initial = {
+    widthMode:'install', drawerWidth:null, cabinetWidth:330, cabinetDepth:340, cabinetHeight:145,
+    drawerDepth:300, height:60, frontHeight:60, backHeight:60,
+    sideThickness:12, endThickness:12, bottomThickness:7,
+    sideClearance:12.8, railLength:300, railHeight:45, travelLength:248,
+    railSetback:0, railCenter:28, drawerRaised:5, margin:3,
+    floorKind:'plywood', plywoodThickness:9, ledgeWidth:9, ledgeHeight:4, panelClearance:0.5,
+    sideStyle:'chamfered', sideWebThickness:6,
+    frontMount:false, frontHoleDiameter:4.5, frontHoleSpacing:null, frontHoleHeight:null,
+    fingerPull:false, pullWidth:90, pullDepth:18,
+    pilotMode:'mark', pilotDiameter:null, pilotDepth:null,
+  };
+  const key = 'ji2ooyi-side-drawer-v1';
+  function savedProject() {
+    try { return JSON.parse(localStorage.getItem(key)) ?? {}; }
+    catch { return {}; }
+  }
+  const saved = savedProject();
+  const state = saved.state ? {...initial,floorKind:'printed',sideStyle:'solid',...saved.state} : {...initial};
+  for (const wall of ['frontHeight','backHeight']) {
+    if (saved.state && !Object.hasOwn(saved.state,wall)) state[wall] = state.height;
+  }
+  const patterns = {
+    drawer:Array.isArray(saved.drawer) ? saved.drawer : [],
+    cabinet:Array.isArray(saved.cabinet) ? saved.cabinet : [],
+  };
+  const hasManualPattern = patterns.drawer.some(row => row.offset != null || row.height != null)
+    || state.pilotMode === 'pilot';
+  let preset = saved.preset === 'manual' || Object.hasOwn(presets,saved.preset)
+    ? saved.preset : hasManualPattern ? 'manual' : standardSlide;
+  let unit = saved.unit === 'in' ? 'in' : 'mm';
+  let edit = 'drawer';
+  let view = 'iso';
+  let cabinetSide = 'left';
+  let showCabinet = true;
+  let showPlywood = true;
+  let activeDimension = null;
+  let busy = false;
+  let model;
+  let lastGeometry;
+  let cabinet;
+  const renderer = DrawerRenderer.create($('viewport'));
+
+  const boxFields = [
+    ['cabinetDepth','Clear cabinet depth'],['cabinetHeight','Opening height'],
+    ['sideThickness','Side thickness'],['endThickness','Front / back thickness'],
+  ];
+  const widthFields = {
+    outside:['drawerWidth','Drawer outside width','widthOutside'],
+    inside:['drawerWidth','Drawer inside width','widthInside'],
+    install:['cabinetWidth','Install space width','widthInstall'],
+  };
+  const railFields = [
+    ['sideClearance','Side clearance per side'],['railLength','Closed rail length'],
+    ['railHeight','Rail height'],['travelLength','Travel shown'],
+    ['railCenter','Rail center above drawer bottom'],['drawerRaised','Drawer above cabinet bottom'],
+    ['railSetback','Setback from front, both members'],['margin','A2L margin per edge'],
+  ];
+  const plywoodFields = [
+    ['panelClearance','Gap per edge'],
+    ['ledgeWidth','Ledge projection'],['ledgeHeight','Ledge thickness'],
+  ];
+
+  const fmt = number => Number.isFinite(number) ? String(Number((number / (unit === 'in' ? 25.4 : 1)).toFixed(unit === 'in' ? 3 : 2))) : '—';
+  const measure = number => Number.isFinite(number) ? fmt(number) + ' ' + unit : '—';
+  const valid = number => Number.isFinite(number);
+  const active = row => row.offset != null || row.height != null;
+
+  function field(record, name, title, placeholder = '—', dimension) {
+    const label = document.createElement('label');
+    label.className = dimension ? 'field size-field' : 'field';
+    const caption = document.createElement('span');
+    caption.textContent = title;
+    const wrap = document.createElement('div');
+    wrap.className = 'value';
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.name = name;
+    input.setAttribute('aria-label',title);
+    input.step = 'any';
+    input.inputMode = 'decimal';
+    input.placeholder = placeholder;
+    if (valid(record[name])) input.value = unit === 'in'
+      ? Number((record[name] / 25.4).toFixed(5))
+      : record[name];
+    const suffix = document.createElement('span');
+    suffix.textContent = unit;
+    suffix.setAttribute('aria-hidden','true');
+    input.addEventListener('input', () => {
+      record[name] = valid(input.valueAsNumber) ? input.valueAsNumber * (unit === 'in' ? 25.4 : 1) : null;
+      update();
+    });
+    if (dimension) {
+      input.addEventListener('focus',() => {
+        activeDimension = dimension;
+        if (view === 'cabinet' || dimension.startsWith('width') && view.endsWith('Side')) selectView('iso');
+        else update();
+      });
+      input.addEventListener('blur',() => {
+        activeDimension = null;
+        update();
+      });
+    }
+    wrap.append(input,suffix);
+    label.append(caption,wrap);
+    return label;
+  }
+
+  function renderFields() {
+    const reinforced = state.sideStyle === 'chamfered' || state.sideStyle === 'ribbed';
+    const chamfered = state.sideStyle === 'chamfered';
+    const [name,title,dimension] = widthFields[state.widthMode];
+    $('width-mode').value = state.widthMode;
+    $('width-depth').replaceChildren(
+      field(state,name,title,'—',dimension),
+      field(state,'drawerDepth','Drawer depth','—','drawerDepth'),
+    );
+    $('height-fields').replaceChildren(
+      field(state,'frontHeight','Front height','—','frontHeight'),
+      field(state,'height','Side height','—','sideHeight'),
+      field(state,'backHeight','Back height','—','backHeight'),
+      field(state,state.floorKind === 'plywood' ? 'plywoodThickness' : 'bottomThickness',
+        'Bottom thickness','—','bottomThickness'),
+    );
+    $('dimensions').replaceChildren(...boxFields.map(([key,label]) => field(state,key,
+      key === 'sideThickness' && reinforced ? 'Reinforced side thickness' : label)));
+    $('rail-dimensions').replaceChildren(...railFields.map(([key,label]) => field(state,key,label)));
+    $('floor-kind').value = state.floorKind;
+    $('plywood-settings').hidden = state.floorKind !== 'plywood';
+    $('plywood-fields').replaceChildren(...plywoodFields.map(([name,title]) => field(state,name,title)));
+    $('side-style').value = state.sideStyle;
+    $('web-settings').hidden = !reinforced;
+    $('web-fields').replaceChildren(field(state,'sideWebThickness',chamfered ? 'Minimum web thickness' : 'Thickness between ribs'));
+    $('web-note').textContent = chamfered
+      ? 'Inside recesses taper at 45° into the ribs, base and top rim. The outside face stays flat against the rail.'
+      : 'Inside ribs connect to the full-thickness base and reinforce the screw pockets.';
+    $('front-mount').checked = state.frontMount;
+    $('front-mount-settings').hidden = !state.frontMount;
+    $('front-mount-fields').replaceChildren(
+      field(state,'frontHoleDiameter','Hole diameter'),
+      field(state,'frontHoleSpacing','Center-to-center spacing','Auto'),
+      field(state,'frontHoleHeight','Center above bottom','Auto'),
+    );
+    $('finger-pull').checked = state.fingerPull;
+    $('finger-pull-settings').hidden = !state.fingerPull;
+    $('finger-pull-fields').replaceChildren(
+      field(state,'pullWidth','Top opening width'),
+      field(state,'pullDepth','Depth below top'),
+    );
+    $('pilot-mode').value = state.pilotMode;
+    $('pilot-fields').replaceChildren(field(state,'pilotDiameter','Pilot diameter'),field(state,'pilotDepth','Pilot depth'));
+    $('pilot-fields').hidden = state.pilotMode !== 'pilot';
+  }
+
+  function buttonState(attribute, selection) {
+    document.querySelectorAll('[data-' + attribute + ']').forEach(button =>
+      button.setAttribute('aria-pressed',String(button.getAttribute('data-' + attribute) === selection)));
+  }
+
+  function renderPattern() {
+    const drawer = edit === 'drawer';
+    const slidePreset = presets[preset];
+    const factory = drawer && Boolean(slidePreset);
+    $('add-position').hidden = factory;
+    $('bore-settings').hidden = !drawer || factory;
+    if (factory) {
+      $('pattern-note').textContent = 'The tested pattern cuts two Ø' + measure(slidePreset.pocketDiameter) +
+        ' blind insert pockets per drawer side, ' + measure(slidePreset.pocketDepth) + ' deep.';
+      const positions = document.createElement('ol');
+      positions.className = 'preset-positions';
+      slidePreset.railFrontOffsets.forEach((offset,index) => {
+        const row = document.createElement('li');
+        row.dataset.positionIndex = index;
+        row.tabIndex = -1;
+        const reference = document.createElement('strong');
+        reference.textContent = measure(offset);
+        const boxOffset = document.createElement('span');
+        boxOffset.dataset.presetOffset = index;
+        row.append(reference,' from rail front',boxOffset);
+        positions.append(row);
+      });
+      const centers = document.createElement('p');
+      centers.id = 'preset-centers';
+      centers.className = 'note';
+      $('pattern').replaceChildren(positions,centers);
+      return;
+    }
+    $('pattern-note').textContent = drawer
+      ? 'You can drill through the rail slots after printing. To model holes into the print, add the measured centers below.'
+      : 'Enter centers taken from the fixed cabinet member. These export as cabinet coordinates.';
+    $('pattern').replaceChildren(...patterns[edit].map((row,index) => {
+      const section = document.createElement('section');
+      section.className = 'pattern-row';
+      section.dataset.positionIndex = index;
+      const heading = document.createElement('header');
+      const title = document.createElement('h3');
+      title.textContent = 'Screw position ' + (index + 1);
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.textContent = 'Remove';
+      remove.setAttribute('aria-label','Remove screw position ' + (index + 1));
+      remove.addEventListener('click',() => {
+        patterns[edit].splice(index,1);
+        renderPattern();
+        update();
+      });
+      heading.append(title,remove);
+      const side = document.createElement('label');
+      side.className = 'field';
+      side.append('Apply to');
+      const select = document.createElement('select');
+      for (const [id,name] of [['both','Both sides'],['left','Left side'],['right','Right side']]) select.add(new Option(name,id));
+      select.value = row.side;
+      select.addEventListener('change',() => {row.side = select.value; update();});
+      side.append(select);
+      const fields = document.createElement('div');
+      fields.className = 'fields';
+      fields.append(field(row,'offset',drawer ? 'Back from drawer front' : 'Back from fixed rail front'),
+        field(row,'height',drawer ? 'Above drawer bottom' : 'Above cabinet bottom'));
+      section.append(heading,side,fields);
+      return section;
+    }));
+  }
+
+  function issues() {
+    const errors = [];
+    const warnings = [];
+    if (state.cabinetDepth < 304) errors.push('The JI2OOYI sizing chart calls for at least 304 mm of clear cabinet depth.');
+    const slidePreset = presets[preset];
+    const caseDepth = state.drawerDepth - (slidePreset?.frontExtension ?? 0);
+    if (caseDepth < 300 || caseDepth > 350) warnings.push('The chart lists a 300–350 mm drawer depth for this rail.');
+    if (state.sideClearance < 12.7 - 0.00001 || state.sideClearance > 12.9 + 0.00001) warnings.push('The chart specifies 12.7–12.9 mm space per side. Confirm your measured hardware clearance.');
+    if (!valid(state.drawerRaised) || state.drawerRaised < 0) errors.push('Drawer height above the cabinet bottom must be zero or greater.');
+    if (![state.railCenter,state.railHeight].every(valid) || state.railHeight <= 0 || state.railCenter < state.railHeight / 2) {
+      errors.push('Position the bottom edge of the rail at or above the drawer bottom.');
+    } else if (state.railCenter + state.railHeight / 2 > state.height) {
+      errors.push('The selected rail height and position extend above the drawer side.');
+    }
+    if (!valid(state.travelLength) || state.travelLength <= 0) errors.push('Travel shown must be positive.');
+    if (slidePreset && valid(state.sideThickness) && state.sideThickness <= slidePreset.pocketDepth) {
+      errors.push('Use a side wall thicker than ' + measure(slidePreset.pocketDepth) + ' to keep the insert pockets blind.');
+    }
+    return {errors,warnings};
+  }
+
+  function bedStatus(d) {
+    const m = state.margin;
+    if (!valid(m) || m < 0) return ['Enter a nonnegative A2L edge margin.', 'warn'];
+    const normal = d.width + 2*m <= 330 && d.depth + 2*m <= 320;
+    const rotated = d.depth + 2*m <= 330 && d.width + 2*m <= 320;
+    if (d.height > 325 || !normal && !rotated) return ['This one-piece drawer exceeds the A2L envelope with the selected margin.','warn'];
+    return ['A2L fit · Flat on the bed with ' + measure(m) + ' reserved per edge.' + (normal ? '' : ' Rotate 90° in the slicer.'),''];
+  }
+
+  function applyStatus(entries) {
+    $('status').replaceChildren(...entries.map(([message, className]) => {
+      const row = document.createElement('li');
+      row.textContent = message;
+      if (className) row.className = className;
+      return row;
+    }));
+  }
+
+  function selectView(next) {
+    view = next;
+    buttonState('view',view);
+    if (view !== 'cabinet') renderer.view(view);
+    update();
+  }
+
+  function isDetailView(name) {
+    return name === 'inside' || name === 'frontDetail';
+  }
+
+  function focusPosition(marker) {
+    if (marker.owner === 'front') {
+      if (view !== 'frontDetail') selectView('frontDetail');
+      $('front-centers').children[marker.sourceIndex]?.focus();
+      return;
+    }
+    edit = marker.owner === 'cabinet' ? 'cabinet' : 'drawer';
+    buttonState('edit',edit);
+    renderPattern();
+    refreshPresetOffsets();
+    const row = $('pattern').querySelector('[data-position-index="' + marker.sourceIndex + '"]');
+    (row?.querySelector('input') ?? row)?.focus();
+  }
+
+  function refreshPresetOffsets() {
+    const centers = $('preset-centers');
+    if (!centers) return;
+    const {railFrontOffsets:offsets,frontExtension} = presets[preset];
+    centers.textContent = measure(offsets[1] - offsets[0]) + ' center to center · '
+      + measure(state.railCenter) + ' above the drawer bottom.';
+    for (const value of $('pattern').querySelectorAll('[data-preset-offset]')) {
+      const offset = offsets[Number(value.dataset.presetOffset)];
+      const setback = valid(state.railSetback) ? state.railSetback + frontExtension : NaN;
+      value.textContent = valid(setback) && setback !== 0
+        ? ' · ' + measure(setback + offset) + ' from drawer front' : '';
+    }
+  }
+
+  function renderFrontPositions(mounts) {
+    const spacing = mounts.length === 2 ? mounts[1].x - mounts[0].x : NaN;
+    for (const [name, value] of [['frontHoleSpacing',spacing],['frontHoleHeight',mounts[0]?.z]]) {
+      const input = $('front-mount-fields').querySelector('[name="' + name + '"]');
+      input.placeholder = valid(value) ? 'Auto ' + fmt(value) : 'Auto';
+    }
+    const shown = view === 'frontDetail';
+    $('front-layout').hidden = !shown;
+    if (!shown) return;
+    $('enable-front-mount').hidden = state.frontMount;
+    $('front-positions').hidden = !mounts.length;
+    $('face-screw-spacing').textContent = mounts.length
+      ? measure(spacing) + ' center to center'
+      : state.frontMount ? 'Check the face screw hole settings.' : '';
+    $('front-centers').replaceChildren(...mounts.map(({x,z,diameter}, index) => {
+      const row = document.createElement('tr');
+      row.tabIndex = -1;
+      const label = document.createElement('th');
+      label.scope = 'row';
+      label.textContent = 'F' + (index + 1);
+      row.append(label);
+      for (const value of [x,z,diameter]) {
+        const cell = document.createElement('td');
+        cell.textContent = measure(value);
+        row.append(cell);
+      }
+      return row;
+    }));
+  }
+
+  function drawerFeatures() {
+    const mark = state.pilotMode === 'mark';
+    const slidePreset = presets[preset];
+    if (slidePreset) return DrawerPresets.holes(slidePreset,state.railSetback,state.railCenter);
+    return patterns.drawer.map(row => ({
+      type:'side', side:row.side, offset:row.offset, along:row.height, enabled:active(row),
+      diameter:mark ? 1.6 : state.pilotDiameter, depth:mark ? 1 : state.pilotDepth,
+    }));
+  }
+
+  function update() {
+    const mark = state.pilotMode === 'mark';
+    const slidePreset = presets[preset];
+    const frontExtension = slidePreset?.frontExtension ?? 0;
+    model = DrawerSideModel.solve({...state,frontExtension,sideRailSetback:state.railSetback,
+      sideTopClearance:state.drawerRaised},drawerFeatures());
+    const setup = issues();
+    model.errors.push(...setup.errors);
+    cabinet = DrawerSideCabinet.solve({...state,cabinetWidth:model.fit.mountingWidth,cabinetRailSetback:state.railSetback},
+      patterns.cabinet.map((row,index) => ({...row,enabled:active(row),label:'Position ' + (index + 1)})));
+    const hasBox = Boolean(model.panels.length);
+    if (hasBox) lastGeometry = model;
+    const geometry = hasBox ? model : lastGeometry;
+    const cabinetView = view === 'cabinet';
+    const detailView = isDetailView(view);
+    for (const id of ['stage','motion','visual-controls']) $(id).hidden = cabinetView;
+    $('motion').hidden = cabinetView || detailView;
+    $('cabinet-toggle').hidden = detailView;
+    $('cabinet-preview').hidden = !cabinetView;
+    $('cabinet-controls').hidden = !cabinetView;
+    if (cabinetView) {
+      $('cabinet-preview').innerHTML = DrawerSideCabinet.svg(cabinet,{side:cabinetSide,unit});
+    } else if (geometry) {
+      renderer.update(geometry,{
+        mount:'side', assembly:showCabinet && !detailView, hardware:!detailView, dimensions:!detailView, unit, showGuides:!detailView,
+        activeDimension, showPlywood:showPlywood || activeDimension === 'bottomThickness',
+        showFrontGuides:hasBox && state.frontMount,
+        extension:detailView ? 0 : $('travel').valueAsNumber / 100, cabinetLayout:cabinet, cabinetStyle:'frameless',
+        sideMount:{length:state.railLength,height:state.railHeight,baseHeight:state.railCenter-state.railHeight/2,
+          setback:state.railSetback,drawerSetback:state.railSetback + geometry.dimensions.frontExtension,
+          travel:state.travelLength,cabinetBase:-state.drawerRaised},
+        drawerGuides:geometry.features.map(feature => ({...feature,measured:true,
+          description:feature.side + ' drawer screw ' + (feature.sourceIndex + 1)})),
+        cabinetGuides:cabinet.holes.map(hole => ({...hole,type:'rail',owner:'cabinet',description:hole.label})),
+        onHoleClick:focusPosition,
+        onManualOrbit:() => {
+          if (isDetailView(view)) return;
+          view = 'iso';
+          buttonState('view',view);
+        },
+      });
+    }
+    $('outside').textContent = hasBox ? measure(model.dimensions.width) : '—';
+    $('outside-depth').textContent = hasBox ? measure(model.dimensions.depth) : '—';
+    $('clearance').textContent = measure(state.sideClearance);
+    $('width-note').textContent = state.widthMode === 'install'
+      ? 'Measure between the two surfaces where the slides mount.'
+      : 'Required install width · ' + measure(model.fit.mountingWidth);
+    $('preset-note').hidden = frontExtension === 0;
+    $('preset-note').textContent = measure(frontExtension) + ' extension forward of the standard drawer front.';
+    const plywood = model.floor?.kind === 'plywood' ? model.floor : null;
+    $('plywood-toggle').hidden = state.floorKind !== 'plywood';
+    $('plywood-cut').hidden = !hasBox || !plywood;
+    if (plywood) {
+      $('plywood-cut-size').textContent = [plywood.panelWidth,plywood.panelDepth,plywood.thickness].map(fmt).join(' × ') + ' ' + unit;
+    }
+    $('travel-label').textContent = measure(state.travelLength * $('travel').valueAsNumber / 100);
+    $('slide-dimensions-note').textContent = 'Sizing chart for your slides · 300 mm closed rail, 45 mm high, 12.7–12.9 mm clearance per side. Use solid parallel mounting surfaces if the cabinet has a face frame.';
+    refreshPresetOffsets();
+    const entries = [];
+    if (hasBox) entries.push(bedStatus(model.dimensions));
+    const sides = model.sideReinforcement;
+    if (sides?.bays.length) {
+      const wall = model.dimensions.t;
+      const chamfered = sides.shape === 'chamfered';
+      const web = chamfered ? wall - Math.max(...sides.bays.map(bay => bay.recessDepth)) : sides.webThickness;
+      entries.push([measure(web) + (chamfered ? ' at the deepest recess' : ' between ribs')
+        + ' · ' + measure(wall) + ' at insert pockets and corners.', '']);
+    }
+    const faceMounts = model.frontFeatures?.mounts ?? [];
+    renderFrontPositions(faceMounts);
+    if (faceMounts.length === 2 && view !== 'frontDetail') {
+      const [left,right] = faceMounts;
+      entries.push(['2 × Ø' + measure(left.diameter) + ' drawer-face holes · ' + measure(right.x - left.x)
+        + ' apart · ' + measure(left.z) + ' above the bottom.', '']);
+    }
+    entries.push(...model.errors.map(error => [error,'problem']),...setup.warnings.map(warning => [warning,'warn']));
+    if (cabinetView || edit === 'cabinet') entries.push(...cabinet.errors.map(error => [error,'problem']));
+    const count = model.features.length;
+    if (count) {
+      const holeType = slidePreset ? ' heat-set insert pockets' : mark ? ' screw center marks' : ' pilot bores';
+      entries.push([count + holeType + ' in the drawer STL.', '']);
+    }
+    else if (!model.errors.length) entries.push(['Plain side walls. Locate the pilots through the steel rail slots.', '']);
+    applyStatus(entries);
+    $('export-drawer').disabled = busy || !hasBox || Boolean(model.errors.length);
+    $('export-drawer').textContent = busy ? 'Generating STL…' : plywood ? 'Download frame STL' : 'Download drawer STL';
+    $('export-cabinet').disabled = !cabinet.holes.length || Boolean(cabinet.errors.length);
+    try { localStorage.setItem(key,JSON.stringify({state,unit,preset,...patterns})); } catch { /* Standalone tools also run without storage. */ }
+  }
+
+  function download(payload, type, name) {
+    const url = URL.createObjectURL(new Blob([payload],{type}));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url),10000);
+  }
+
+  document.querySelectorAll('[data-view]').forEach(button => button.addEventListener('click',() => selectView(button.dataset.view)));
+  document.querySelectorAll('[data-unit]').forEach(button => button.addEventListener('click',() => {
+    unit = button.dataset.unit;
+    buttonState('unit',unit);
+    renderFields();
+    renderPattern();
+    update();
+  }));
+  document.querySelectorAll('[data-edit]').forEach(button => button.addEventListener('click',() => {
+    edit = button.dataset.edit;
+    buttonState('edit',edit);
+    renderPattern();
+    update();
+  }));
+  document.querySelectorAll('[data-wall]').forEach(button => button.addEventListener('click',() => {
+    cabinetSide = button.dataset.wall;
+    buttonState('wall',cabinetSide);
+    update();
+  }));
+  $('pilot-mode').addEventListener('change',event => {
+    state.pilotMode = event.target.value;
+    $('pilot-fields').hidden = state.pilotMode !== 'pilot';
+    update();
+  });
+  $('slide-preset').addEventListener('change',event => {
+    const next = event.target.value;
+    const extensionChange = (presets[next]?.frontExtension ?? 0) - (presets[preset]?.frontExtension ?? 0);
+    if (valid(state.drawerDepth)) state.drawerDepth += extensionChange;
+    preset = next;
+    renderFields();
+    renderPattern();
+    update();
+  });
+  $('width-mode').addEventListener('change',event => {
+    const next = event.target.value;
+    const {width,insideWidth} = model.dimensions;
+    if (next === 'install') state.cabinetWidth = model.fit.mountingWidth;
+    else state.drawerWidth = next === 'inside' ? insideWidth : width;
+    state.widthMode = next;
+    renderFields();
+    update();
+  });
+  $('floor-kind').addEventListener('change',event => {
+    state.floorKind = event.target.value;
+    renderFields();
+    update();
+  });
+  $('side-style').addEventListener('change',event => {
+    state.sideStyle = event.target.value;
+    renderFields();
+    update();
+  });
+  for (const [id, setting] of [['front-mount','frontMount'],['finger-pull','fingerPull']]) {
+    $(id).addEventListener('change',event => {
+      state[setting] = event.target.checked;
+      renderFields();
+      update();
+    });
+  }
+  $('enable-front-mount').addEventListener('click',() => {
+    state.frontMount = true;
+    renderFields();
+    update();
+    $('front-centers').firstElementChild?.focus();
+  });
+  $('add-position').addEventListener('click',() => {
+    patterns[edit].push({side:'both',offset:null,height:null});
+    renderPattern();
+    $('pattern').lastElementChild.querySelector('input').focus();
+    update();
+  });
+  $('cabinet-toggle').addEventListener('click',() => {
+    showCabinet = !showCabinet;
+    $('cabinet-toggle').setAttribute('aria-pressed',String(showCabinet));
+    update();
+  });
+  $('plywood-toggle').addEventListener('click',() => {
+    showPlywood = !showPlywood;
+    $('plywood-toggle').setAttribute('aria-pressed',String(showPlywood));
+    update();
+  });
+  $('reset-view').addEventListener('click',() => renderer.view(view));
+  $('travel').addEventListener('input',update);
+  $('export-drawer').addEventListener('click',async () => {
+    const snapshot = model;
+    busy = true;
+    $('export-message').textContent = '';
+    update();
+    try {
+      const body = await DrawerStl.binary(snapshot);
+      const {width,depth,height} = snapshot.dimensions;
+      const size = [width,depth,height].map(value => Number(value.toFixed(2))).join('x');
+      const name = snapshot.floor?.kind === 'plywood' ? 'Frame' : 'Drawer';
+      download(body,'model/stl','Side-Mount-' + name + '-' + size + '-mm.stl');
+      $('export-message').textContent = name + ' STL exported in millimeters.';
+    } catch (error) {
+      $('export-message').textContent = 'STL export failed. ' + error.message;
+    } finally { busy = false; update(); }
+  });
+  $('export-cabinet').addEventListener('click',() => {
+    download(DrawerSideCabinet.csv(cabinet),'text/csv','Side-Mount-Cabinet-Coordinates-mm.csv');
+    $('export-message').textContent = 'Cabinet coordinates exported in millimeters.';
+  });
+
+  buttonState('unit',unit);
+  if (!Object.hasOwn(widthFields,state.widthMode)) state.widthMode = 'install';
+  $('slide-preset').replaceChildren(...Object.entries(presets).map(([id,slide]) => new Option(slide.label,id)),
+    new Option('Manual screw positions','manual'));
+  $('slide-preset').value = preset;
+  renderFields();
+  renderPattern();
+  update();
+})();
+
+</script></body></html>

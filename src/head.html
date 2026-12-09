@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Drawers Down</title>
+<style>
+:root{color-scheme:light;font:16px/1.45 "Segoe UI",system-ui,sans-serif;--ink:#1d3139;--muted:#4c656e;--accent:#086769;--wash:#edf3f3;--line:#cfdddd;--white:#fff;--warning:#895115}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:var(--wash);color:var(--ink)}
+main{max-width:1510px;margin:auto;padding:clamp(1rem,3vw,2.5rem)}
+header{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-bottom:1.25rem}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(1.6rem,3.4vw,2.55rem);letter-spacing:-.045em;line-height:1.1}
+h2{font-size:1.03rem;letter-spacing:-.01em}
+h3{font-size:.86rem}
+header p{margin-top:.4rem;color:var(--muted);font-size:.93rem}
+button,input,select{font:inherit}
+button{border:1px solid var(--line);border-radius:7px;background:#fff;color:var(--ink);padding:.48rem .65rem;font-size:.81rem;font-weight:650;cursor:pointer}
+button:hover:not(:disabled){border-color:#76a6a6;background:#f0fafa}
+button[aria-pressed=true]{border-color:#9ec6c6;background:#e0f1f0;color:#074d50}
+button:disabled{opacity:.48;cursor:default}
+button.primary{background:var(--accent);border-color:var(--accent);color:white}
+button.primary:hover:not(:disabled){background:#095355;color:white}
+:focus-visible{outline:2px solid #148286;outline-offset:3px}
+[hidden]{display:none!important}
+.split{display:grid;gap:1rem;grid-template-columns:minmax(290px,343px) minmax(0,1fr);align-items:start}
+.card{border:1px solid var(--line);border-radius:12px;background:var(--white);overflow:hidden;box-shadow:0 2px 7px #12343b09}
+.section{padding:1rem}
+.section+.section{border-top:1px solid var(--line)}
+.note{margin:.35rem 0 .55rem;font-size:.82rem;color:var(--muted)}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.66rem .56rem}
+.fields label{min-width:0}
+.size-field:focus-within{color:#086769}
+.size-field input:focus{outline-color:#0b7979}
+label.field{display:grid;gap:.24rem;font-size:.79rem;font-weight:650}
+label.wide{grid-column:1/-1}
+.value{position:relative}
+.value span{position:absolute;right:.47rem;top:50%;transform:translateY(-50%);pointer-events:none;font-size:.7rem;color:var(--muted)}
+.value input,select{width:100%;min-width:0;border:1px solid var(--line);border-radius:6px;background:#f6f9f9;color:var(--ink);padding:.45rem .48rem;font-size:.88rem}
+.value input{appearance:textfield;padding-right:1.9rem;font-variant-numeric:tabular-nums}
+.value input::-webkit-inner-spin-button{appearance:none}
+details{margin-top:.82rem}
+summary{cursor:pointer;color:var(--accent);font-size:.85rem;font-weight:650}
+details>.fields{margin-top:.65rem}
+.bar{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.55rem;align-items:center;padding:.67rem .83rem}
+.switch{display:inline-flex;flex-wrap:wrap;gap:3px;border:1px solid var(--line);border-radius:8px;padding:3px;background:#f3f8f8}
+.switch button{border-color:transparent;padding:.32rem .52rem}
+.switch button[aria-pressed=true]{border-color:#9ec6c6}
+.stage{height:clamp(360px,54vh,608px);position:relative;overflow:hidden;background:#eaf3f4;border-block:1px solid var(--line)}
+canvas{position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none}
+.slide-control{display:flex;gap:.5rem;align-items:center;white-space:nowrap;color:var(--muted);font-size:.8rem}
+.slide-control input{width:clamp(80px,15vw,180px);accent-color:var(--accent)}
+.fit{border-top:1px solid var(--line);background:#f8fcfc}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-block:1px solid var(--line)}
+.stat{padding:.72rem .82rem;min-width:0}
+.stat+.stat{border-left:1px solid var(--line)}
+.stat span{display:block;color:var(--muted);font-size:.75rem}
+.stat strong{font-size:1.13rem;white-space:nowrap;font-variant-numeric:tabular-nums}
+.wood-cut{border-top:1px solid #e6d6b9;background:#fbf6eb}
+.wood-cut .message{max-width:570px}
+.wood-cut strong{color:#654627;font-variant-numeric:tabular-nums}
+.construction{margin-bottom:.66rem}
+.front-option{display:flex;align-items:center;gap:.5rem;margin-top:.65rem;font-size:.82rem;font-weight:650}
+.front-option input{margin:0;accent-color:var(--accent)}
+.front-fields{margin-top:.56rem}
+.front-layout{padding:.67rem .83rem;background:#f8fcfc}
+.front-layout .bar{padding:0 0 .4rem}
+.front-positions{width:100%;border-collapse:collapse;text-align:left;font-size:.81rem}
+.front-positions th,.front-positions td{padding:.4rem .45rem;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+.front-positions thead{color:var(--muted)}
+.front-positions td{white-space:nowrap}
+.front-positions tbody tr:focus{background:#e0f1f0;outline-offset:-2px}
+.message{color:var(--muted);font-size:.83rem}
+.fit-list{margin:0;padding-left:1.25rem}
+.fit-list li{margin:.17rem 0}
+.problem{color:#942e22}
+.warn{color:var(--warning)}
+.visual{display:grid;gap:.9rem;min-width:0}
+.pattern{margin-top:.6rem}
+.pattern-row{display:grid;gap:.5rem;padding:.62rem 0;border-top:1px solid var(--line)}
+.pattern-row header{margin:0;gap:.6rem}
+.pattern-row header button{padding:.27rem .45rem}
+.preset-positions{margin:.55rem 0 0;padding-left:1.25rem;font-size:.82rem;color:var(--muted)}
+.preset-positions li{margin:.23rem 0}
+.preset-positions strong{color:var(--ink);font-variant-numeric:tabular-nums}
+.add{margin-top:.45rem}
+#cabinet-preview{padding:.8rem;background:#eef5f6;border-block:1px solid var(--line);min-height:250px;display:grid;place-items:center}
+#cabinet-preview svg{display:block;width:min(100%,760px)}
+.links{font-size:.77rem;color:var(--muted)}
+a{color:#0a6668}
+@media(min-width:821px){.visual{position:sticky;top:.7rem}}
+@media(max-width:820px){.split{grid-template-columns:minmax(0,1fr)}.visual{grid-row:1}}
+@media(max-width:480px){.stage{height:355px}.stat{padding:.55rem}.stat strong{font-size:1rem}.switch button{padding:.3rem .44rem}}
+</style>
+</head><body><main>
+<header><div><h1>Drawers Down</h1><p id="hardware-label">Side-mount drawer designer · Bambu Lab A2L</p></div>
+  <div class="switch" aria-label="Units"><button type="button" data-unit="mm" aria-pressed="true">mm</button><button type="button" data-unit="in" aria-pressed="false">in</button></div>
+</header>
+<div class="split">
+<aside class="card" aria-label="Drawer settings">
+ <section class="section"><h2>Drawer size</h2>
+ <label class="field construction">Width to enter <select id="width-mode">
+ <option value="outside">Drawer outside width</option><option value="inside">Drawer inside width</option><option value="install">Install space width</option>
+ </select></label>
+ <div id="width-depth" class="fields"></div>
+ <p class="note" id="width-note"></p>
+ <label class="field construction">Slides <select id="slide-preset"></select></label>
+ <p class="note" id="preset-note" hidden></p>
+ <div id="height-fields" class="fields"></div>
+ <details><summary>Install space and wall thickness</summary><div id="dimensions" class="fields"></div></details>
+ <details><summary>Slide fit and placement</summary>
+ <div id="rail-dimensions" class="fields"></div>
+ <p class="note" id="slide-dimensions-note"></p>
+ <p class="links"><a href="https://m.media-amazon.com/images/I/71ZsdWJIwQL.jpg" target="_blank" rel="noreferrer">JI2OOYI sizing chart</a></p>
+ </details></section>
+ <section class="section"><h2>Construction</h2>
+ <label class="field construction">Drawer bottom <select id="floor-kind"><option value="printed">All printed</option><option value="plywood">Plywood bottom</option></select></label>
+ <div id="plywood-settings" hidden>
+ <div id="plywood-fields" class="fields"></div>
+ <p class="note">Use the measured panel thickness. The frame prints flat with a ledge on all four sides.</p>
+ </div>
+ <label class="field construction">Side structure <select id="side-style"><option value="chamfered">45° chamfered ribs</option><option value="ribbed">Square ribs</option><option value="solid">Solid sides</option></select></label>
+ <div id="web-settings" hidden><div id="web-fields" class="fields"></div>
+ <p class="note" id="web-note"></p></div>
+ </section>
+ <section class="section"><h2>Drawer front</h2>
+ <label class="front-option"><input id="front-mount" type="checkbox">Screw holes for a separate face</label>
+ <div id="front-mount-settings" hidden>
+ <div id="front-mount-fields" class="fields front-fields"></div>
+ <p class="note">Clearance holes through the printed front. Drive the face screws from inside the drawer.</p>
+ </div>
+ <label class="front-option"><input id="finger-pull" type="checkbox">45° finger pull</label>
+ <div id="finger-pull-settings" hidden>
+ <div id="finger-pull-fields" class="fields front-fields"></div>
+ <p class="note">A centered opening in the top edge. Keep it exposed if you attach a separate face.</p>
+ </div>
+ </section>
+ <section class="section"><h2>Screw positions</h2>
+ <p class="note" id="pattern-note"></p>
+ <div class="switch" aria-label="Edit mounting positions"><button type="button" data-edit="drawer" aria-pressed="true">Drawer sides</button><button type="button" data-edit="cabinet" aria-pressed="false">Cabinet walls</button></div>
+ <div id="pattern" class="pattern"></div><button type="button" id="add-position" class="add">Add screw position</button>
+ <div id="bore-settings">
+ <details><summary>Printed hole size</summary><p class="note">Use shallow center marks for drilling, or enter a pilot size and depth for your screws.</p>
+ <label class="field">Drawer STL holes <select id="pilot-mode"><option value="mark">Shallow center marks</option><option value="pilot">Pilot bores</option></select></label>
+ <div id="pilot-fields" class="fields"></div></details>
+ </div>
+ </section>
+</aside>
+<div class="visual">
+ <section class="card" aria-label="Drawer and cabinet preview">
+ <div class="bar"><div class="switch" aria-label="Preview angle">
+ <button type="button" data-view="iso" aria-pressed="true">Assembly</button><button type="button" data-view="inside" aria-pressed="false">Inside</button><button type="button" data-view="frontDetail" aria-pressed="false">Front</button><button type="button" data-view="leftSide" aria-pressed="false">Left side</button><button type="button" data-view="rightSide" aria-pressed="false">Right side</button><button type="button" data-view="cabinet" aria-pressed="false">Cabinet layout</button></div>
+ <div class="switch" id="visual-controls" aria-label="Preview controls"><button type="button" id="cabinet-toggle" aria-pressed="true">Cutaway</button><button type="button" id="plywood-toggle" aria-pressed="true" hidden>Plywood</button><button type="button" id="reset-view">Fit view</button></div>
+ <div id="cabinet-controls" class="switch" hidden aria-label="Cabinet side"><button type="button" data-wall="left" aria-pressed="true">Left</button><button type="button" data-wall="right" aria-pressed="false">Right</button></div>
+ <button type="button" class="primary" id="export-drawer">Download drawer STL</button></div>
+ <div class="stage" id="stage"><canvas id="viewport" aria-label="3D side-mount drawer and rails. Drag to rotate, scroll to zoom." tabindex="0"></canvas></div>
+ <div id="cabinet-preview" hidden></div>
+ <section class="front-layout" id="front-layout" aria-labelledby="front-layout-title" hidden>
+ <div class="bar"><h2 id="front-layout-title">Face screw positions</h2><span class="message" id="face-screw-spacing"></span><button type="button" id="enable-front-mount">Add face screw holes</button></div>
+ <table class="front-positions" id="front-positions" aria-labelledby="front-layout-title">
+ <thead><tr><th scope="col">Center</th><th scope="col">From left edge</th><th scope="col">Above bottom</th><th scope="col">Diameter</th></tr></thead><tbody id="front-centers"></tbody>
+ </table>
+ </section>
+ <div id="motion" class="bar"><label for="travel" class="slide-control">Pull-out <input id="travel" type="range" min="0" max="100" value="24"><output id="travel-label"></output></label><span class="message">Drag to orbit · Scroll to zoom</span></div>
+ </section>
+ <section class="card" aria-label="A2L sizing and exports">
+ <div class="stats"><div class="stat"><span>Drawer outside width</span><strong id="outside"></strong></div><div class="stat"><span>Drawer depth</span><strong id="outside-depth"></strong></div><div class="stat"><span>Clearance per side</span><strong id="clearance"></strong></div></div>
+ <div class="bar wood-cut" id="plywood-cut" hidden><div><h2>Plywood cut size</h2><strong id="plywood-cut-size"></strong></div>
+ <p class="message">Drop the panel onto the ledge and fasten it to the frame so it can help resist racking.</p></div>
+ <div class="bar fit"><ul id="status" class="fit-list message" aria-live="polite"></ul></div>
+ <div class="bar"><div class="links" id="export-message" role="status"></div>
+ <button type="button" id="export-cabinet">Cabinet coordinates CSV</button></div>
+ </section>
+</div></div>
+</main><script>

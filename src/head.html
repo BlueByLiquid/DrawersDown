@@ -27,6 +27,8 @@ button.primary:hover:not(:disabled){background:#095355;color:white}
 .section{padding:1rem}
 .section+.section{border-top:1px solid var(--line)}
 .note{margin:.35rem 0 .55rem;font-size:.82rem;color:var(--muted)}
+.preset-hole-centers{font-variant-numeric:tabular-nums}
+.preset-hole-centers strong{color:var(--ink)}
 .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.66rem .56rem}
 .fields label{min-width:0}
 .size-field:focus-within{color:#086769}
@@ -105,6 +107,9 @@ a{color:#0a6668}
  <p class="note" id="width-note"></p>
  <label class="field construction">Slides <select id="slide-preset"></select></label>
  <p class="note" id="preset-note" hidden></p>
+ <p class="note preset-hole-centers" id="preset-hole-centers" hidden>Side hole centers<br>
+ <strong id="preset-hole-front"></strong> from drawer front<br>
+ <strong id="preset-hole-back"></strong> from drawer back</p>
  <div id="height-fields" class="fields"></div>
  <details><summary>Install space and wall thickness</summary><div id="dimensions" class="fields"></div></details>
  <details><summary>Slide fit and placement</summary>

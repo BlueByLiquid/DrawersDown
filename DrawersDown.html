@@ -231,6 +231,8 @@ button.primary:hover:not(:disabled){background:#095355;color:white}
 .section{padding:1rem}
 .section+.section{border-top:1px solid var(--line)}
 .note{margin:.35rem 0 .55rem;font-size:.82rem;color:var(--muted)}
+.preset-hole-centers{font-variant-numeric:tabular-nums}
+.preset-hole-centers strong{color:var(--ink)}
 .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.66rem .56rem}
 .fields label{min-width:0}
 .size-field:focus-within{color:#086769}
@@ -309,6 +311,9 @@ a{color:#0a6668}
  <p class="note" id="width-note"></p>
  <label class="field construction">Slides <select id="slide-preset"></select></label>
  <p class="note" id="preset-note" hidden></p>
+ <p class="note preset-hole-centers" id="preset-hole-centers" hidden>Side hole centers<br>
+ <strong id="preset-hole-front"></strong> from drawer front<br>
+ <strong id="preset-hole-back"></strong> from drawer back</p>
  <div id="height-fields" class="fields"></div>
  <details><summary>Install space and wall thickness</summary><div id="dimensions" class="fields"></div></details>
  <details><summary>Slide fit and placement</summary>
@@ -2878,6 +2883,7 @@ const DrawerPresets = (() => {
   const $ = id => document.getElementById(id);
   const {presets} = DrawerPresets;
   const standardSlide = 'black-ji200yi-12';
+  const defaultSlide = 'black-ji200yi-12-extended';
   const initial = {
     widthMode:'install', drawerWidth:null, cabinetWidth:330, cabinetDepth:340, cabinetHeight:145,
     drawerDepth:300, height:60, frontHeight:60, backHeight:60,
@@ -2907,7 +2913,11 @@ const DrawerPresets = (() => {
   const hasManualPattern = patterns.drawer.some(row => row.offset != null || row.height != null)
     || state.pilotMode === 'pilot';
   let preset = saved.preset === 'manual' || Object.hasOwn(presets,saved.preset)
-    ? saved.preset : hasManualPattern ? 'manual' : standardSlide;
+    ? saved.preset : hasManualPattern ? 'manual' : defaultSlide;
+  // Older builds saved Standard even when the user had never picked it.
+  let upgradedPreset = preset === standardSlide && saved.defaultSlide !== defaultSlide;
+  if (upgradedPreset) preset = defaultSlide;
+  if (!Object.hasOwn(saved.state ?? {},'drawerDepth')) state.drawerDepth += presets[preset]?.frontExtension ?? 0;
   let unit = saved.unit === 'in' ? 'in' : 'mm';
   let edit = 'drawer';
   let view = 'iso';
@@ -3269,7 +3279,16 @@ const DrawerPresets = (() => {
       ? 'Measure between the two surfaces where the slides mount.'
       : 'Required install width · ' + measure(model.fit.mountingWidth);
     $('preset-note').hidden = frontExtension === 0;
-    $('preset-note').textContent = measure(frontExtension) + ' extension forward of the standard drawer front.';
+    $('preset-note').textContent = upgradedPreset
+      ? 'This saved drawer now uses the +12 mm front preset. Its entered dimensions were kept.'
+      : measure(frontExtension) + ' extension forward of the standard drawer front.';
+    const sideHoles = model.features.filter(feature => feature.side === 'left');
+    const showPresetHoles = Boolean(slidePreset) && sideHoles.length === 2;
+    $('preset-hole-centers').hidden = !showPresetHoles;
+    if (showPresetHoles) {
+      $('preset-hole-front').textContent = sideHoles.map(hole => measure(hole.y)).join(' and ');
+      $('preset-hole-back').textContent = sideHoles.map(hole => measure(model.dimensions.depth - hole.y)).join(' and ');
+    }
     const plywood = model.floor?.kind === 'plywood' ? model.floor : null;
     $('plywood-toggle').hidden = state.floorKind !== 'plywood';
     $('plywood-cut').hidden = !hasBox || !plywood;
@@ -3308,7 +3327,7 @@ const DrawerPresets = (() => {
     $('export-drawer').disabled = busy || !hasBox || Boolean(model.errors.length);
     $('export-drawer').textContent = busy ? 'Generating STL…' : plywood ? 'Download frame STL' : 'Download drawer STL';
     $('export-cabinet').disabled = !cabinet.holes.length || Boolean(cabinet.errors.length);
-    try { localStorage.setItem(key,JSON.stringify({state,unit,preset,...patterns})); } catch { /* Standalone tools also run without storage. */ }
+    try { localStorage.setItem(key,JSON.stringify({state,unit,preset,defaultSlide,...patterns})); } catch { /* Standalone tools also run without storage. */ }
   }
 
   function download(payload, type, name) {
@@ -3349,6 +3368,7 @@ const DrawerPresets = (() => {
     const extensionChange = (presets[next]?.frontExtension ?? 0) - (presets[preset]?.frontExtension ?? 0);
     if (valid(state.drawerDepth)) state.drawerDepth += extensionChange;
     preset = next;
+    upgradedPreset = false;
     renderFields();
     renderPattern();
     update();

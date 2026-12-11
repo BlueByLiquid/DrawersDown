@@ -15,13 +15,24 @@ const DrawerPresets = (() => {
     }),
   });
 
-  function holes(preset, setback, railCenter) {
-    return preset.railFrontOffsets.map(offset => ({
-      type:'side', side:'both',
-      offset:Number.isFinite(setback) ? offset + setback + preset.frontExtension : null,
-      along:railCenter, diameter:preset.pocketDiameter, depth:preset.pocketDepth,
+  const rearPairShifts = [0,20,40,60,80,106];
+
+  function pairs(preset, setback, includeRearPairs = false) {
+    const shifts = includeRearPairs ? rearPairShifts : [0];
+    return shifts.map(shift => ({
+      shift,
+      centers:preset.railFrontOffsets.map(offset =>
+        Number.isFinite(setback) ? offset + setback + preset.frontExtension + shift : null),
     }));
   }
 
-  return {presets,holes};
+  function holes(preset, setback, railCenter, includeRearPairs = false) {
+    return pairs(preset, setback, includeRearPairs).flatMap(({centers}) => centers.map(offset => ({
+      type:'side', side:'both',
+      offset,
+      along:railCenter, diameter:preset.pocketDiameter, depth:preset.pocketDepth,
+    })));
+  }
+
+  return {presets,pairs,holes};
 })();

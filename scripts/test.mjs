@@ -97,4 +97,51 @@ for (const [id, extension] of [['black-ji200yi-12', 0], ['black-ji200yi-12-exten
   }
 }
 
-console.log('Drawer width modes, slide presets, wall heights, floor options, and STL pilots passed.');
+const extended = presets.presets['black-ji200yi-12-extended'];
+const screenshot = {...state, widthMode:'outside', drawerWidth:330, drawerDepth:320, frontExtension:12,
+  height:90, frontHeight:90, backHeight:90, bottomThickness:5, sideStyle:'solid',
+  fingerPull:true, pullWidth:90, pullDepth:18};
+const primary = model.solve(screenshot, presets.holes(extended, 0, 28));
+assert.equal(primary.errors.length, 0, primary.errors.join('\n'));
+assert.deepEqual(Array.from(primary.features.filter(feature => feature.side === 'left'), feature => feature.y), [37, 133]);
+const pairCenters = [[37, 133], [57, 153], [77, 173], [97, 193], [117, 213], [143, 239]];
+const pairs = presets.pairs(extended, 0, true);
+assert.deepEqual(Array.from(pairs, pair => pair.shift), [0, 20, 40, 60, 80, 106]);
+assert.deepEqual(Array.from(pairs, pair => [...pair.centers]), pairCenters);
+assert.deepEqual(Array.from(presets.pairs(extended, 0), pair => [...pair.centers]), [[37, 133]]);
+const centers = pairCenters.flat().sort((a,b) => a - b);
+const optionalFeatures = presets.holes(extended, 0, 28, true);
+for (const [floorKind, sideStyle] of [['printed', 'solid'], ['plywood', 'chamfered']]) {
+  const result = model.solve({...screenshot, floorKind, sideStyle}, optionalFeatures);
+  assert.equal(result.errors.length, 0, result.errors.join('\n'));
+  assert.deepEqual(result.fit, primary.fit);
+  const {width, depth, height, t, f} = result.dimensions;
+  assert.deepEqual([width, depth, height], [330, 320, 90]);
+  assert.equal(result.features.length, 24);
+  const mesh = triangles(await stl.binary(result));
+  for (const [index, y] of centers.entries()) {
+    const opposing = result.features.filter(feature => feature.y === y);
+    assert.deepEqual(Array.from(opposing, feature => feature.side).sort(), ['left', 'right']);
+    assert(y - 2.8 > 0 && y + 2.8 < depth);
+    for (const feature of opposing) {
+      near(feature.z, 28);
+      near(feature.diameter, 5.6);
+      near(feature.depth, 9.5);
+    }
+    const walls = intersections(mesh, 0, y, 28).sort((a,b) => a - b)
+      .filter((x, n, positions) => n === 0 || x - positions[n - 1] > 0.002);
+    assert.equal(walls.length, 4);
+    [9.5, t, width - t, width - 9.5].forEach((x, n) => near(walls[n], x));
+    near(Math.min(...intersections(mesh, 0, y + 2.75, 28)), 9.5);
+    near(Math.min(...intersections(mesh, 0, y + 2.85, 28)), 0);
+    if (index) {
+      assert(y - centers[index - 1] > 5.6);
+      const between = intersections(mesh, 0, (y + centers[index - 1]) / 2, 28);
+      near(Math.min(...between), 0);
+      near(Math.max(...between), width);
+    }
+  }
+  near(Math.max(...intersections(mesh, 2, width / 2, f / 2)), 72);
+}
+
+console.log('Drawer width modes, slide presets, wall heights, floor options, and STL pilot patterns passed.');

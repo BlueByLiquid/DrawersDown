@@ -12,6 +12,7 @@
     railSetback:0, railCenter:28, drawerRaised:5, margin:3,
     floorKind:'plywood', plywoodThickness:9, ledgeWidth:9, ledgeHeight:4, panelClearance:0.5,
     sideStyle:'chamfered', sideWebThickness:6,
+    rearMountPairs:false, previewMountPair:0,
     frontMount:false, frontHoleDiameter:4.5, frontHoleSpacing:null, frontHoleHeight:null,
     fingerPull:false, pullWidth:90, pullDepth:18,
     pilotMode:'mark', pilotDiameter:null, pilotDepth:null,
@@ -144,6 +145,17 @@
     $('web-note').textContent = chamfered
       ? 'Inside recesses taper at 45° into the ribs, base and top rim. The outside face stays flat against the rail.'
       : 'Inside ribs connect to the full-thickness base and reinforce the screw pockets.';
+    const slidePreset = presets[preset];
+    $('rear-pair-options').hidden = !slidePreset;
+    $('rear-pairs').checked = state.rearMountPairs;
+    $('rear-pair-preview').hidden = !slidePreset || !state.rearMountPairs;
+    if (slidePreset && state.rearMountPairs) {
+      const pairs = DrawerPresets.pairs(slidePreset,state.railSetback,true);
+      $('mount-pair').replaceChildren(...pairs.map(({shift},index) =>
+        new Option('Pair ' + (index + 1) + (shift ? ' · ' + measure(shift) + ' farther back' : ' · Preset'), index)));
+      if (!pairs[state.previewMountPair]) state.previewMountPair = 0;
+      $('mount-pair').value = state.previewMountPair;
+    }
     $('front-mount').checked = state.frontMount;
     $('front-mount-settings').hidden = !state.frontMount;
     $('front-mount-fields').replaceChildren(
@@ -174,14 +186,21 @@
     $('add-position').hidden = factory;
     $('bore-settings').hidden = !drawer || factory;
     if (factory) {
-      $('pattern-note').textContent = 'The tested pattern cuts two Ø' + measure(slidePreset.pocketDiameter) +
+      const rearPairs = state.rearMountPairs;
+      $('pattern-note').textContent = (rearPairs ? 'Six pairs of Ø' : 'Two Ø') + measure(slidePreset.pocketDiameter) +
         ' blind insert pockets per drawer side, ' + measure(slidePreset.pocketDepth) + ' deep.';
       const positions = document.createElement('ol');
       positions.className = 'preset-positions';
-      slidePreset.railFrontOffsets.forEach((offset,index) => {
+      const positionsToShow = rearPairs ? DrawerPresets.pairs(slidePreset,state.railSetback,true) : slidePreset.railFrontOffsets;
+      positionsToShow.forEach((offset,index) => {
         const row = document.createElement('li');
         row.dataset.positionIndex = index;
         row.tabIndex = -1;
+        if (rearPairs) {
+          row.dataset.mountPair = index;
+          positions.append(row);
+          return;
+        }
         const reference = document.createElement('strong');
         reference.textContent = measure(offset);
         const boxOffset = document.createElement('span');
@@ -292,16 +311,28 @@
     buttonState('edit',edit);
     renderPattern();
     refreshPresetOffsets();
-    const row = $('pattern').querySelector('[data-position-index="' + marker.sourceIndex + '"]');
+    const index = marker.owner === 'drawer' && presets[preset] && state.rearMountPairs
+      ? Math.floor(marker.sourceIndex / 2) : marker.sourceIndex;
+    const row = $('pattern').querySelector('[data-position-index="' + index + '"]');
     (row?.querySelector('input') ?? row)?.focus();
   }
 
   function refreshPresetOffsets() {
     const centers = $('preset-centers');
     if (!centers) return;
-    const {railFrontOffsets:offsets,frontExtension} = presets[preset];
+    const slidePreset = presets[preset];
+    const {railFrontOffsets:offsets,frontExtension} = slidePreset;
     centers.textContent = measure(offsets[1] - offsets[0]) + ' center to center · '
       + measure(state.railCenter) + ' above the drawer bottom.';
+    if (state.rearMountPairs) {
+      const pairs = DrawerPresets.pairs(slidePreset,state.railSetback,true);
+      for (const row of $('pattern').querySelectorAll('[data-mount-pair]')) {
+        const index = Number(row.dataset.mountPair);
+        row.textContent = pairs[index].centers.map(measure).join(' and ') + ' from drawer front';
+        row.setAttribute('aria-current',String(index === state.previewMountPair));
+      }
+      return;
+    }
     for (const value of $('pattern').querySelectorAll('[data-preset-offset]')) {
       const offset = offsets[Number(value.dataset.presetOffset)];
       const setback = valid(state.railSetback) ? state.railSetback + frontExtension : NaN;
@@ -343,7 +374,7 @@
   function drawerFeatures() {
     const mark = state.pilotMode === 'mark';
     const slidePreset = presets[preset];
-    if (slidePreset) return DrawerPresets.holes(slidePreset,state.railSetback,state.railCenter);
+    if (slidePreset) return DrawerPresets.holes(slidePreset,state.railSetback,state.railCenter,state.rearMountPairs);
     return patterns.drawer.map(row => ({
       type:'side', side:row.side, offset:row.offset, along:row.height, enabled:active(row),
       diameter:mark ? 1.6 : state.pilotDiameter, depth:mark ? 1 : state.pilotDepth,
@@ -354,6 +385,9 @@
     const mark = state.pilotMode === 'mark';
     const slidePreset = presets[preset];
     const frontExtension = slidePreset?.frontExtension ?? 0;
+    const rearPairs = Boolean(slidePreset) && state.rearMountPairs;
+    const pairIndex = rearPairs ? state.previewMountPair : 0;
+    const mountOffset = rearPairs ? DrawerPresets.pairs(slidePreset,state.railSetback,true)[pairIndex]?.shift ?? 0 : 0;
     model = DrawerSideModel.solve({...state,frontExtension,sideRailSetback:state.railSetback,
       sideTopClearance:state.drawerRaised},drawerFeatures());
     const setup = issues();
@@ -379,10 +413,16 @@
         showFrontGuides:hasBox && state.frontMount,
         extension:detailView ? 0 : $('travel').valueAsNumber / 100, cabinetLayout:cabinet, cabinetStyle:'frameless',
         sideMount:{length:state.railLength,height:state.railHeight,baseHeight:state.railCenter-state.railHeight/2,
-          setback:state.railSetback,drawerSetback:state.railSetback + geometry.dimensions.frontExtension,
+          setback:state.railSetback,drawerSetback:state.railSetback + geometry.dimensions.frontExtension + mountOffset,
+          mountOffset,
           travel:state.travelLength,cabinetBase:-state.drawerRaised},
-        drawerGuides:geometry.features.map(feature => ({...feature,measured:true,
-          description:feature.side + ' drawer screw ' + (feature.sourceIndex + 1)})),
+        drawerGuides:geometry.features.map(feature => {
+          const pair = Math.floor(feature.sourceIndex / 2);
+          return {...feature,measured:true,
+            activeMount:rearPairs ? pair === pairIndex : undefined,
+            description:rearPairs ? 'Pair ' + (pair + 1) + ' · ' + feature.side + ' drawer side'
+              : feature.side + ' drawer screw ' + (feature.sourceIndex + 1)};
+        }),
         cabinetGuides:cabinet.holes.map(hole => ({...hole,type:'rail',owner:'cabinet',description:hole.label})),
         onHoleClick:focusPosition,
         onManualOrbit:() => {
@@ -402,12 +442,21 @@
     $('preset-note').textContent = upgradedPreset
       ? 'This saved drawer now uses the +12 mm front preset. Its entered dimensions were kept.'
       : measure(frontExtension) + ' extension forward of the standard drawer front.';
-    const sideHoles = model.features.filter(feature => feature.side === 'left');
+    const sideHoles = model.features.filter(feature =>
+      feature.side === 'left' && Math.floor(feature.sourceIndex / 2) === pairIndex);
     const showPresetHoles = Boolean(slidePreset) && sideHoles.length === 2;
     $('preset-hole-centers').hidden = !showPresetHoles;
     if (showPresetHoles) {
+      $('preset-hole-caption').textContent = rearPairs ? 'Pair ' + (pairIndex + 1) + ' hole centers' : 'Side hole centers';
       $('preset-hole-front').textContent = sideHoles.map(hole => measure(hole.y)).join(' and ');
       $('preset-hole-back').textContent = sideHoles.map(hole => measure(model.dimensions.depth - hole.y)).join(' and ');
+    }
+    if (rearPairs) {
+      const projection = frontExtension + mountOffset;
+      const overhang = state.railLength + state.railSetback + projection - model.dimensions.depth;
+      $('rear-pair-fit').textContent = 'Use the same pair on both sides.'
+        + (projection ? ' Closed front projects ' + measure(projection) + ' past cabinet front.' : '')
+        + (overhang > 0 ? ' Rail extends ' + measure(overhang) + ' past drawer back.' : '');
     }
     const plywood = model.floor?.kind === 'plywood' ? model.floor : null;
     $('plywood-toggle').hidden = state.floorKind !== 'plywood';
@@ -489,8 +538,20 @@
     if (valid(state.drawerDepth)) state.drawerDepth += extensionChange;
     preset = next;
     upgradedPreset = false;
+    state.previewMountPair = 0;
     renderFields();
     renderPattern();
+    update();
+  });
+  $('rear-pairs').addEventListener('change',event => {
+    state.rearMountPairs = event.target.checked;
+    state.previewMountPair = 0;
+    renderFields();
+    renderPattern();
+    update();
+  });
+  $('mount-pair').addEventListener('change',event => {
+    state.previewMountPair = Number(event.target.value);
     update();
   });
   $('width-mode').addEventListener('change',event => {
@@ -545,6 +606,7 @@
   $('travel').addEventListener('input',update);
   $('export-drawer').addEventListener('click',async () => {
     const snapshot = model;
+    const mountingPairs = presets[preset] && state.rearMountPairs ? '-6-pairs' : '';
     busy = true;
     $('export-message').textContent = '';
     update();
@@ -553,7 +615,7 @@
       const {width,depth,height} = snapshot.dimensions;
       const size = [width,depth,height].map(value => Number(value.toFixed(2))).join('x');
       const name = snapshot.floor?.kind === 'plywood' ? 'Frame' : 'Drawer';
-      download(body,'model/stl','Side-Mount-' + name + '-' + size + '-mm.stl');
+      download(body,'model/stl','Side-Mount-' + name + '-' + size + '-mm' + mountingPairs + '.stl');
       $('export-message').textContent = name + ' STL exported in millimeters.';
     } catch (error) {
       $('export-message').textContent = 'STL export failed. ' + error.message;

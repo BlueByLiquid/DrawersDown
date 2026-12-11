@@ -575,6 +575,7 @@ const DrawerRenderer = (() => {
       const guideHoles = (owner, xOffset, exteriorSign, yOffset, zOffset, lowY, highY, lowZ, highZ) => (
         markers.filter(marker => {
           if (!marker.measured || marker.side !== side || marker.owner !== owner) return false;
+          if (owner === "drawer" && marker.activeMount === false) return false;
           const y = marker.y + yOffset;
           const z = marker.z + zOffset;
           const radius = marker.diameter / 2;
@@ -600,7 +601,7 @@ const DrawerRenderer = (() => {
           drawerFront, drawerFront + railLength, innerBottom, innerTop));
       if (motion.explosion > 0 && options.showGuides !== false && options.showDrawerGuides !== false) {
         for (const marker of markers) {
-          if (marker.owner !== "drawer" || marker.side !== side) continue;
+          if (marker.owner !== "drawer" || marker.side !== side || marker.activeMount === false) continue;
           alignments.push({
             start: marker.center,
             end: [mirror(innerWeb), marker.y - drawerTravel, marker.z],
@@ -640,7 +641,10 @@ const DrawerRenderer = (() => {
     const explosion = showAssembly ? clamp(Number(options.explosion) || 0, 0, 1) : 0;
     const travelLimit = sideMount ? (options.sideMount?.travel ?? options.sideMount?.length ?? model.dimensions.depth) : 244;
     const travel = showAssembly ? clamp(Number(options.extension) || 0, 0, 1) * travelLimit : 0;
-    const installOffset = sideMount && showAssembly ? Math.max(0, model.dimensions.frontExtension ?? 0) : 0;
+    const mountOffset = options.sideMount?.mountOffset;
+    const mountingShift = Number.isFinite(mountOffset) ? mountOffset : 0;
+    const installOffset = sideMount && showAssembly
+      ? Math.max(0, model.dimensions.frontExtension ?? 0) + mountingShift : 0;
     const move = -travel - installOffset - 34 * explosion;
     const lift = explosion * 68;
     const motion = { move, lift, travel, explosion, installOffset };
@@ -1046,13 +1050,17 @@ const DrawerRenderer = (() => {
       paintFrontMarker(context, marker, active);
       return;
     }
-    const border = marker.measured ? "#0e6982" : "#a55b16";
-    const fill = marker.measured ? "#177891" : "#fff4df";
+    const selectedMount = marker.activeMount === true;
+    const alternateMount = marker.activeMount === false;
+    const border = selectedMount ? "#773a11" : alternateMount ? "#4b6371"
+      : marker.measured ? "#0e6982" : "#a55b16";
+    const fill = selectedMount ? "#ffc77c" : alternateMount ? "#ebf1f5"
+      : marker.measured ? "#177891" : "#fff4df";
     const { screen: [x, y], radius } = marker;
     context.save();
-    context.lineWidth = 1.55;
+    context.lineWidth = alternateMount ? 1.05 : 1.55;
     context.beginPath();
-    context.arc(x, y, radius + 1.6, 0, TAU);
+    context.arc(x, y, radius + (alternateMount ? 0.9 : 1.6), 0, TAU);
     context.fillStyle = "rgba(250,253,254,.94)";
     context.fill();
     context.beginPath();
@@ -1073,7 +1081,9 @@ const DrawerRenderer = (() => {
 
   function markerTooltip(context, marker, width, height) {
     const label = marker.description || marker.label || "Mounting hole";
-    const status = marker.status || (marker.measured ? "Measured center" : "Schematic guide");
+    const status = marker.status || (marker.activeMount === true ? "Selected rail position"
+      : marker.activeMount === false ? "Alternate pocket"
+        : marker.measured ? "Measured center" : "Schematic guide");
     const [x, y] = marker.screen;
     context.save();
     context.font = "600 12px system-ui, sans-serif";
@@ -1357,12 +1367,14 @@ const DrawerRenderer = (() => {
         .map(marker => ({
           ...marker,
           screen: project(marker.center),
-          radius: marker.measured ? clamp((marker.diameter ?? 3) * zoom / 2, 3.75, 6.8) : 4.2,
+          radius: marker.activeMount === false ? clamp((marker.diameter ?? 3) * zoom / 2, 2.3, 3.5)
+            : marker.measured ? clamp((marker.diameter ?? 3) * zoom / 2, 3.75, 6.8) : 4.2,
         }));
       if (options.showFrontGuides !== false && frontMounts.length) {
         targets.push(...frontTargets(frontMounts, frontOccluders, viewer, project, zoom, viewName, options.unit));
       }
-      targets.sort((a, b) => dot(viewer, a.center) - dot(viewer, b.center));
+      targets.sort((a, b) => Number(a.activeMount === true) - Number(b.activeMount === true)
+        || dot(viewer, a.center) - dot(viewer, b.center));
       const hovered = hoverPoint && !pointer?.dragged ? hit(hoverPoint) : null;
       for (const marker of targets) paintMarker(context, marker, marker === hovered);
       if (hovered) markerTooltip(context, hovered, width, height);
